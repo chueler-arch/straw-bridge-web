@@ -8,10 +8,12 @@
     buildMinutes: 25,
     reflectionMinutes: 5,
     presentationMinutes: 1,
+    bridgeSpanCm: 30,
     buildNoticePercent: 40,
     buildImportantPercent: 60,
     buildUrgentPercent: 80
   };
+  const textSettingDefaults = { measurementUnit: '個' };
   let setupStep = 0;
 
   function repairLineBreaks(root = document) {
@@ -55,6 +57,10 @@
       const input = $('#' + key);
       if (input) input.value = Number(state[key]) || fallback;
     });
+    Object.entries(textSettingDefaults).forEach(([key, fallback]) => {
+      const input = $('#' + key);
+      if (input) input.value = String(state[key] || fallback);
+    });
   }
 
   function collectDraft() {
@@ -69,15 +75,21 @@
       const maximum = key.endsWith('Percent') ? 99 : Number(input?.max) || 120;
       state[key] = Math.max(1, Math.min(maximum, Number(input?.value) || state[key] || fallback));
     });
+    Object.entries(textSettingDefaults).forEach(([key, fallback]) => {
+      const input = $('#' + key);
+      state[key] = String(input?.value || state[key] || fallback).trim().replace(/\s+/g, '').slice(0, 12) || fallback;
+      if (input) input.value = state[key];
+    });
     state.scores = (state.teams || []).map((_, i) => state.scores?.[i] || 0);
     localStorage.setItem(KEY, JSON.stringify(state));
+    window.dispatchEvent(new CustomEvent('strawbridge:settings-changed', { detail: state }));
     return state;
   }
 
   const csvCell = value => `"${String(value ?? '').replace(/"/g, '""')}"`;
   function exportCsv() {
     const state = collectDraft();
-    const rows = [['type','key','value'], ...Object.keys(settingDefaults).map(key => ['setting', key, state[key]])];
+    const rows = [['type','key','value'], ...[...Object.keys(settingDefaults), ...Object.keys(textSettingDefaults)].map(key => ['setting', key, state[key]])];
     (state.teams || []).forEach((team, index) => {
       rows.push(['team', index, team.name]);
       (team.members || []).forEach(member => rows.push(['member', index, member]));
@@ -107,7 +119,11 @@
     const rows = parseCsv((await file.text()).replace(/^\uFEFF/, '')).slice(1);
     const state = readState(), teams = [];
     rows.forEach(([type, key, value]) => {
-      if (type === 'setting' && Object.hasOwn(settingDefaults, key)) state[key] = Math.max(1, Math.min(key.endsWith('Percent') ? 99 : 120, Number(value) || settingDefaults[key]));
+      if (type === 'setting' && Object.hasOwn(settingDefaults, key)) {
+        const maximum = key.endsWith('Percent') ? 99 : Number($('#' + key)?.max) || 120;
+        state[key] = Math.max(1, Math.min(maximum, Number(value) || settingDefaults[key]));
+      }
+      if (type === 'setting' && Object.hasOwn(textSettingDefaults, key)) state[key] = String(value || textSettingDefaults[key]).trim().replace(/\s+/g, '').slice(0, 12) || textSettingDefaults[key];
       if (type === 'team') teams[Number(key)] = { name: value || `${Number(key)+1}チーム`, members: [] };
       if (type === 'member') { const i = Number(key); teams[i] ||= { name: `${i+1}チーム`, members: [] }; teams[i].members.push(value); }
     });
@@ -136,6 +152,8 @@
   $('#importSetupBtn').addEventListener('click', () => $('#importSetupFile').click());
   $('#importSetupFile').addEventListener('change', event => { const file = event.target.files[0]; if (file) importCsv(file).catch(error => alert(`CSVを読み込めませんでした：${error.message}`)); });
   Object.keys(settingDefaults).forEach(key => $('#' + key)?.addEventListener('change', collectDraft));
+  Object.keys(textSettingDefaults).forEach(key => $('#' + key)?.addEventListener('change', collectDraft));
+  $('#saveSetupBtn').addEventListener('click', collectDraft);
   new MutationObserver(() => repairLineBreaks()).observe($('#deck'), { childList: true, subtree: true, characterData: true });
   loadSettings(); repairLineBreaks(); showSetupStep(0);
 })();
