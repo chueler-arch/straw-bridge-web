@@ -39,7 +39,8 @@
     if (progress >= urgentAt) { html = 'もうそろそろ、<br><em>補強と架橋テストを<br>始めてください。</em>'; level = 'urgent'; }
     else if (progress >= importantAt) { html = '三角形のトラス構造の<br><em>強度</em>'; level = 'important'; }
     else if (progress >= noticeAt) { html = 'もうそろそろ<br><em>組み立てを始めてください。</em>'; level = 'notice'; }
-    title.innerHTML = html; title.dataset.level = level;
+    if (title.innerHTML !== html) title.innerHTML = html;
+    title.dataset.level = level;
     if (timer.lastGuidance == null) timer.lastGuidance = level;
     else if (timer.lastGuidance !== level) {
       timer.lastGuidance = level;
@@ -52,17 +53,106 @@
     const timer = { key, total, remaining: total, running: false, id: null, lastGuidance: null }; controllers.set(key, timer);
     const display = $('.timer-display', card), bar = $('.timer-track i', card), toggle = $('.timer-toggle', card);
     const paint = () => { display.textContent = `${String(Math.floor(timer.remaining / 60)).padStart(2,'0')}:${String(timer.remaining % 60).padStart(2,'0')}`; bar.style.width = `${timer.total ? timer.remaining / timer.total * 100 : 0}%`; toggle.textContent = timer.running ? '一時停止' : 'スタート'; guidance(timer); };
-    const stop = () => { if (timer.id) clearInterval(timer.id); timer.id = null; timer.running = false; paint(); };
-    const tick = seconds => { const wasRunning = timer.remaining > 0; timer.remaining = Math.max(0, timer.remaining - seconds); if (timer.remaining === 0) { stop(); if (wasRunning) { whistle('finish'); window.dispatchEvent(new Event('sona-game-completed')); } } else paint(); };
-    toggle.onclick = () => { primeWhistles(); if (timer.remaining === 0) { timer.remaining = timer.total; timer.lastGuidance = null; } timer.running = !timer.running; if (timer.running) timer.id = setInterval(() => tick(1), 1000); else stop(); paint(); };
-    timer.reset = () => { stop(); timer.remaining = timer.total; timer.lastGuidance = null; paint(); };
+    const storageKey = `straw-bridge-timer-v1:${key}`;
+    let deadline = 0;
+    function persist() {
+      try { localStorage.setItem(storageKey, JSON.stringify({ total, remaining: timer.remaining, deadline })); } catch {}
+    }
+    function stop() {
+      clearInterval(timer.id);
+      timer.id = null;
+      timer.running = false;
+      deadline = 0;
+    }
+    function refresh(skip = 0) {
+      if (timer.running) {
+        deadline -= skip * 1000;
+        timer.remaining = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+      } else if (skip && timer.remaining > 0) {
+        timer.remaining = Math.max(0, timer.remaining - skip);
+      } else return;
+      if (timer.remaining === 0) {
+        stop();
+        persist();
+        if (card.closest('.slide.is-active')) whistle('finish');
+        if (key === 'build') window.dispatchEvent(new Event('sona-game-completed'));
+      }
+      paint();
+    }
+    function start() {
+      timer.running = true;
+      timer.id = setInterval(() => refresh(), 1000);
+    }
+    toggle.onclick = () => {
+      primeWhistles();
+      if (timer.running) {
+        refresh();
+        stop();
+      } else {
+        if (!timer.remaining) timer.reset();
+        deadline = Date.now() + timer.remaining * 1000;
+        start();
+        if (key === 'build' && timer.remaining === total) window.dispatchEvent(new Event('sona-game-started'));
+      }
+      persist();
+      paint();
+    };
+    timer.reset = () => {
+      stop();
+      timer.remaining = total;
+      timer.lastGuidance = null;
+      persist();
+      paint();
+    };
+    timer.refresh = refresh;
     $('[data-reset-timer]', card).onclick = timer.reset;
-    $('[data-skip-timer]', card).onclick = () => tick(30);
+    $('[data-skip-timer]', card).onclick = () => { refresh(30); persist(); };
+    try {
+      const saved = JSON.parse(localStorage.getItem(storageKey));
+      if (saved?.total === total && Number.isFinite(saved.remaining)) {
+        timer.remaining = Math.max(0, Math.min(total, saved.remaining));
+        if (Number.isFinite(saved.deadline) && saved.deadline > 0) {
+          timer.remaining = Math.max(0, Math.ceil((saved.deadline - Date.now()) / 1000));
+          if (timer.remaining > 0) { deadline = saved.deadline; start(); }
+          else persist();
+        }
+      }
+    } catch {}
     paint();
   }
   function installAll() { const saved = state(); install($('[data-timer="strategy"]'), Math.max(1, Number(saved.strategyMinutes) || 5) * 60); install($('[data-timer="build"]'), Math.max(1, Number(saved.buildMinutes) || 25) * 60); install($('[data-timer="reflection"]'), Math.max(1, Number(saved.reflectionMinutes) || 5) * 60); install($('[data-timer="presentation"]'), Math.max(1, Number(saved.presentationMinutes) || 1) * 60); }
   $('#langBtn').addEventListener('click', () => setTimeout(installAll));
   $('#saveSetupBtn').addEventListener('click', () => setTimeout(installAll));
   document.addEventListener('strawbridge:reset-timer', event => controllers.get(event.detail?.key)?.reset?.());
+  document.addEventListener('strawbridge:reset-session', () => controllers.forEach(timer => timer.reset()));
+  let screenLock;
+  let requestingLock = false;
+  async function keepScreenAwake() {
+    const active = () => !document.hidden && !!$('.slide.is-active [data-timer]');
+    if (!active()) {
+      if (screenLock && !screenLock.released) await screenLock.release().catch(() => {});
+      return;
+    }
+    if (!navigator.wakeLock || requestingLock || (screenLock && !screenLock.released)) return;
+    requestingLock = true;
+    try {
+      screenLock = await navigator.wakeLock.request('screen');
+      if (!active()) await screenLock.release();
+    } catch {
+      // The saved deadline also works when the browser or OS denies a wake lock.
+    } finally {
+      requestingLock = false;
+    }
+  }
+  function resumeTimers() {
+    controllers.forEach(timer => timer.refresh());
+    keepScreenAwake();
+  }
+  window.addEventListener('pageshow', resumeTimers);
+  document.addEventListener('visibilitychange', resumeTimers);
+  new MutationObserver(keepScreenAwake).observe($('#deck'), {
+    subtree: true, attributes: true, attributeFilter: ['class']
+  });
   installAll();
+  keepScreenAwake();
 })();
