@@ -12,6 +12,9 @@
   const timers = new Map();
   const escapeHtml = value => String(value).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const save = () => localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  window.addEventListener('strawbridge:settings-changed', event => {
+    state.strawCount = event.detail.strawCount;
+  });
   const t = (ja, en) => state.language === 'en' ? en : ja;
   function beep(frequency = 660, duration = .12) { if (!state.sound) return; const Ctx = window.AudioContext || window.webkitAudioContext; if (!Ctx) return; const ctx = new Ctx(), osc = ctx.createOscillator(), gain = ctx.createGain(); osc.frequency.value = frequency; gain.gain.setValueAtTime(.08, ctx.currentTime); gain.gain.exponentialRampToValueAtTime(.001, ctx.currentTime + duration); osc.connect(gain).connect(ctx.destination); osc.start(); osc.stop(ctx.currentTime + duration); }
   function toast(message) { const el = $('#toast'); el.textContent = message; el.classList.add('show'); clearTimeout(el._timer); el._timer = setTimeout(() => el.classList.remove('show'), 2200); }

@@ -4,6 +4,7 @@
   const $$ = (s, p = document) => [...p.querySelectorAll(s)];
   const KEY = 'straw-bridge-state-v1';
   const settingDefaults = {
+    strawCount: 40,
     strategyMinutes: 5,
     buildMinutes: 25,
     reflectionMinutes: 5,
@@ -14,6 +15,11 @@
     buildUrgentPercent: 80
   };
   const textSettingDefaults = { measurementUnit: '個' };
+  function normalizeNumber(key, value, fallback) {
+    const maximum = Number($('#' + key)?.max) || 120;
+    const number = Math.max(1, Math.min(maximum, Number(value) || fallback));
+    return key === 'strawCount' ? Math.round(number) : number;
+  }
   let setupStep = 0;
 
   function repairLineBreaks(root = document) {
@@ -55,7 +61,7 @@
     const state = readState();
     Object.entries(settingDefaults).forEach(([key, fallback]) => {
       const input = $('#' + key);
-      if (input) input.value = Number(state[key]) || fallback;
+      if (input) input.value = normalizeNumber(key, state[key], fallback);
     });
     Object.entries(textSettingDefaults).forEach(([key, fallback]) => {
       const input = $('#' + key);
@@ -72,8 +78,8 @@
     }));
     Object.entries(settingDefaults).forEach(([key, fallback]) => {
       const input = $('#' + key);
-      const maximum = key.endsWith('Percent') ? 99 : Number(input?.max) || 120;
-      state[key] = Math.max(1, Math.min(maximum, Number(input?.value) || state[key] || fallback));
+      state[key] = normalizeNumber(key, input?.value, state[key] || fallback);
+      if (key === 'strawCount' && input) input.value = state[key];
     });
     Object.entries(textSettingDefaults).forEach(([key, fallback]) => {
       const input = $('#' + key);
@@ -120,8 +126,7 @@
     const state = readState(), teams = [];
     rows.forEach(([type, key, value]) => {
       if (type === 'setting' && Object.hasOwn(settingDefaults, key)) {
-        const maximum = key.endsWith('Percent') ? 99 : Number($('#' + key)?.max) || 120;
-        state[key] = Math.max(1, Math.min(maximum, Number(value) || settingDefaults[key]));
+        state[key] = normalizeNumber(key, value, settingDefaults[key]);
       }
       if (type === 'setting' && Object.hasOwn(textSettingDefaults, key)) state[key] = String(value || textSettingDefaults[key]).trim().replace(/\s+/g, '').slice(0, 12) || textSettingDefaults[key];
       if (type === 'team') teams[Number(key)] = { name: value || `${Number(key)+1}チーム`, members: [] };

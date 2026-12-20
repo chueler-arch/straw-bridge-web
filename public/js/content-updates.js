@@ -11,6 +11,14 @@
     if (element && element.textContent !== value) element.textContent = value;
   }
   function updateCountLabels() {
+    const strawCount = Math.round(Math.max(1, Math.min(1000, Number(settings()?.strawCount) || 40)));
+    // 40 straws use 120 cm. The bounds keep small kits usable and large kits limited.
+    const tapeLength = Math.max(60, Math.min(240, strawCount * 3));
+    setText(document.querySelector('#materialStrawCount'), String(strawCount));
+    setText(document.querySelector('#materialTapeLength'), String(tapeLength));
+    setText(document.querySelector('#kitStrawCount'), `${strawCount}本`);
+    setText(document.querySelector('#kitTapeLength'), `${tapeLength}cm`);
+    setText(document.querySelector('#tapeAllocationNote'), `ストロー${strawCount}本なら、テープは1チーム${tapeLength}cmです。ストロー1本あたり3cmで、最低60cm・上限240cmです。`);
     const unitLabel = currentUnit();
     const span = currentSpan();
     const english = isEnglish();
